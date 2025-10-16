@@ -1,0 +1,293 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Interactive Gear Simulation</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;700&display=swap" rel="stylesheet">
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+            touch-action: none; /* Prevents scrolling on touch devices during interaction */
+        }
+        canvas {
+            cursor: grab;
+        }
+        canvas.grabbing {
+            cursor: grabbing;
+        }
+    </style>
+</head>
+<body class="bg-gray-100 flex flex-col items-center justify-center min-h-screen p-4">
+
+    <div class="w-full max-w-4xl bg-white rounded-xl shadow-lg p-6 md:p-8">
+        <div class="text-center mb-6">
+            <h1 class="text-3xl md:text-4xl font-bold text-gray-800">Interactive Gear Simulation</h1>
+            <p class="text-gray-600 mt-2">Click and drag the blue gear to see how it moves the green gear.</p>
+        </div>
+
+        <!-- Canvas for the gear simulation -->
+        <div class="bg-gray-50 rounded-lg overflow-hidden shadow-inner">
+            <canvas id="gearCanvas"></canvas>
+        </div>
+
+        <!-- Information display -->
+        <div id="infoPanel" class="mt-6 grid grid-cols-1 md:grid-cols-2 gap-4 text-center">
+            <div class="bg-blue-100 p-4 rounded-lg">
+                <h3 class="text-lg font-bold text-blue-800">Driver Gear (Blue)</h3>
+                <p class="text-blue-700 mt-1 flex items-center justify-center gap-2">
+                    Teeth: <input type="number" id="teeth1Input" value="20" min="5" class="w-20 text-center bg-blue-50 rounded-lg border border-blue-200 p-1 focus:ring-2 focus:ring-blue-300 focus:outline-none">
+                </p>
+                <p class="text-blue-700">Rotation: <span id="angle1">0</span>°</p>
+            </div>
+            <div class="bg-green-100 p-4 rounded-lg">
+                <h3 class="text-lg font-bold text-green-800">Driven Gear (Green)</h3>
+                <p class="text-green-700 mt-1 flex items-center justify-center gap-2">
+                    Teeth: <input type="number" id="teeth2Input" value="40" min="5" class="w-20 text-center bg-green-50 rounded-lg border border-green-200 p-1 focus:ring-2 focus:ring-green-300 focus:outline-none">
+                </p>
+                <p class="text-green-700">Rotation: <span id="angle2">0</span>°</p>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const canvas = document.getElementById('gearCanvas');
+        const ctx = canvas.getContext('2d');
+        
+        // Info panel elements
+        const angle1Display = document.getElementById('angle1');
+        const angle2Display = document.getElementById('angle2');
+        const teeth1Input = document.getElementById('teeth1Input');
+        const teeth2Input = document.getElementById('teeth2Input');
+
+        let isDragging = false;
+        let lastAngle = 0;
+        
+        // A constant to determine the size of each tooth, linking radius to teeth count.
+        const toothModule = 4;
+
+        // Gear properties
+        const gear1 = {
+            x: 0, // Will be set in resizeCanvas
+            y: 0, // Will be set in resizeCanvas
+            teeth: 20,
+            radius: 20 * toothModule,
+            angle: 0,
+            color: '#3b82f6', // Tailwind blue-500
+            isDriver: true
+        };
+
+        const gear2 = {
+            x: 0, // Will be set in resizeCanvas
+            y: 0, // Will be set in resizeCanvas
+            teeth: 40,
+            radius: 40 * toothModule,
+            angle: 0,
+            color: '#22c55e', // Tailwind green-500
+            isDriver: false
+        };
+        
+        function updateGearsFromInput() {
+            const newTeeth1 = parseInt(teeth1Input.value, 10);
+            if (!isNaN(newTeeth1) && newTeeth1 >= 5) {
+                gear1.teeth = newTeeth1;
+                gear1.radius = newTeeth1 * toothModule;
+            }
+
+            const newTeeth2 = parseInt(teeth2Input.value, 10);
+            if (!isNaN(newTeeth2) && newTeeth2 >= 5) {
+                gear2.teeth = newTeeth2;
+                gear2.radius = newTeeth2 * toothModule;
+            }
+            resizeCanvas(); // Recalculate positions
+        }
+
+        // --- Gear Drawing Function ---
+        function drawGear(gear) {
+            const { x, y, teeth, displayRadius: radius, angle, color } = gear;
+            if (!radius) return; // Don't draw if radius isn't calculated yet
+            const toothHeight = radius * 0.15;
+            const outerRadius = radius;
+            const innerRadius = radius - toothHeight;
+            const toothBaseRadius = radius - toothHeight / 2;
+            const angleStep = (Math.PI * 2) / (teeth * 2);
+
+            ctx.save();
+            ctx.translate(x, y);
+            ctx.rotate(angle);
+            
+            ctx.beginPath();
+            
+            for (let i = 0; i < teeth * 2; i++) {
+                const currentAngle = i * angleStep;
+                if (i % 2 === 0) {
+                    // Tip of the tooth
+                    ctx.lineTo(Math.cos(currentAngle) * outerRadius, Math.sin(currentAngle) * outerRadius);
+                    ctx.lineTo(Math.cos(currentAngle + angleStep * 0.5) * outerRadius, Math.sin(currentAngle + angleStep * 0.5) * outerRadius);
+                } else {
+                    // Base of the tooth
+                     ctx.lineTo(Math.cos(currentAngle) * innerRadius, Math.sin(currentAngle) * innerRadius);
+                     ctx.lineTo(Math.cos(currentAngle + angleStep * 0.5) * innerRadius, Math.sin(currentAngle + angleStep * 0.5) * innerRadius);
+                }
+            }
+            
+            ctx.closePath();
+            
+            // Style the gear
+            ctx.fillStyle = color;
+            ctx.fill();
+            ctx.strokeStyle = '#4b5563'; // gray-600
+            ctx.lineWidth = 4;
+            ctx.stroke();
+
+            // Draw center circle
+            ctx.beginPath();
+            ctx.arc(0, 0, radius * 0.2, 0, Math.PI * 2, false);
+            ctx.fillStyle = '#f9fafb'; // gray-50
+            ctx.fill();
+            ctx.stroke();
+
+            // --- NEW --- Add a rotation marker
+            ctx.beginPath();
+            const markerRadius = radius * 0.8; // Position the marker on the gear face
+            const markerSize = radius * 0.07; // Size of the marker
+            ctx.arc(markerRadius, 0, markerSize, 0, Math.PI * 2);
+            ctx.fillStyle = '#fef08a'; // Tailwind yellow-200
+            ctx.strokeStyle = '#ca8a04'; // Tailwind yellow-600
+            ctx.lineWidth = 2;
+            ctx.fill();
+            ctx.stroke();
+            // --- END NEW ---
+
+            ctx.restore();
+        }
+
+        // --- Interaction Logic ---
+        function getMousePos(canvas, evt) {
+            const rect = canvas.getBoundingClientRect();
+            const clientX = evt.clientX || evt.touches[0].clientX;
+            const clientY = evt.clientY || evt.touches[0].clientY;
+            return {
+                x: clientX - rect.left,
+                y: clientY - rect.top
+            };
+        }
+        
+        function handleInteractionStart(evt) {
+            const pos = getMousePos(canvas, evt);
+            const dx = pos.x - gear1.x;
+            const dy = pos.y - gear1.y;
+            // Check if the click is within the driver gear's display radius
+            if (Math.sqrt(dx * dx + dy * dy) < gear1.displayRadius) {
+                isDragging = true;
+                canvas.classList.add('grabbing');
+                lastAngle = Math.atan2(dy, dx);
+            }
+        }
+
+        function handleInteractionMove(evt) {
+            if (!isDragging) return;
+            
+            evt.preventDefault();
+            const pos = getMousePos(canvas, evt);
+            const dx = pos.x - gear1.x;
+            const dy = pos.y - gear1.y;
+            const currentAngle = Math.atan2(dy, dx);
+            
+            let angleDifference = currentAngle - lastAngle;
+
+            // Handle angle wrapping
+            if (angleDifference > Math.PI) angleDifference -= Math.PI * 2;
+            if (angleDifference < -Math.PI) angleDifference += Math.PI * 2;
+            
+            // Update gear angles
+            gear1.angle += angleDifference;
+            // The magic formula for gear interaction!
+            gear2.angle -= angleDifference * (gear1.teeth / gear2.teeth);
+            
+            lastAngle = currentAngle;
+        }
+        
+        function handleInteractionEnd() {
+            isDragging = false;
+            canvas.classList.remove('grabbing');
+        }
+
+        // Event Listeners
+        canvas.addEventListener('mousedown', handleInteractionStart);
+        canvas.addEventListener('mousemove', handleInteractionMove);
+        window.addEventListener('mouseup', handleInteractionEnd);
+        
+        canvas.addEventListener('touchstart', handleInteractionStart);
+        canvas.addEventListener('touchmove', handleInteractionMove);
+        window.addEventListener('touchend', handleInteractionEnd);
+
+        teeth1Input.addEventListener('input', updateGearsFromInput);
+        teeth2Input.addEventListener('input', updateGearsFromInput);
+
+
+        // --- Animation Loop ---
+        function animate() {
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+            drawGear(gear1);
+            drawGear(gear2);
+
+            // Update info display (convert radians to degrees)
+            angle1Display.textContent = Math.round(gear1.angle * 180 / Math.PI) % 360;
+            angle2Display.textContent = Math.round(gear2.angle * 180 / Math.PI) % 360;
+            
+            requestAnimationFrame(animate);
+        }
+        
+        // --- Canvas Resizing ---
+        function resizeCanvas() {
+            const container = canvas.parentElement;
+            const size = Math.min(container.clientWidth, 600); // Max size of 600px
+            canvas.width = size;
+            canvas.height = size * 0.7;
+
+            // Calculate the ideal total width of the gears if they were not scaled
+            const overlap = gear1.radius * 0.1;
+            const idealDistance = gear1.radius + gear2.radius - overlap;
+            // The total width is the sum of the radii plus the distance between their centers
+            const idealTotalWidth = gear1.radius + idealDistance + gear2.radius;
+
+            // Determine a scale factor to fit the gears within the canvas with some padding
+            const padding = 0.95; // Use 95% of the canvas width
+            let scale = (canvas.width * padding) / idealTotalWidth;
+
+            // We only want to scale down, not up. So cap the scale at 1.
+            if (scale > 1) {
+                scale = 1;
+            }
+
+            // Now calculate the scaled radii and distance for drawing
+            const scaledR1 = gear1.radius * scale;
+            const scaledR2 = gear2.radius * scale;
+            const scaledDistance = idealDistance * scale;
+
+            // Center the whole system on the canvas
+            gear1.x = (canvas.width / 2) - (scaledDistance / 2);
+            gear1.y = canvas.height / 2;
+            
+            gear2.x = gear1.x + scaledDistance;
+            gear2.y = canvas.height / 2;
+
+            // Store the scaled radius for drawing and interaction checks
+            gear1.displayRadius = scaledR1;
+            gear2.displayRadius = scaledR2;
+        }
+
+        // Initial setup
+        window.addEventListener('resize', resizeCanvas);
+        resizeCanvas();
+        animate();
+
+    </script>
+</body>
+</html>
+
+
+
